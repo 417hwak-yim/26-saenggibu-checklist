@@ -110,6 +110,9 @@ const ASSIGN = [
  {g:3,c:1,t:['이환재','최현희','원희수']},{g:3,c:2,t:['박금주','이환재','양정석']},{g:3,c:3,t:['최명숙','박금주','서찬원']},{g:3,c:4,t:['한선숙','최명숙','권선희']},
  {g:3,c:5,t:['임주희','한선숙','백경민']},{g:3,c:6,t:['이영숙','임주희','권희자']},{g:3,c:7,t:['김현화','이영숙','맹아론']},{g:3,c:8,t:['최현희','김현화','임예옥']}
 ];
+/* 3-3반 담임 변경: 11/26까지 김금희 → 11/27부터 최명숙. 김금희 선생님도 3-3 1검 · 3-4 2검으로 들어올 수 있어요 */
+const ALIAS = { '김금희':[{g:3,c:3,r:0},{g:3,c:4,r:1}] };
+const LAB = { '3-3-1':'김금희(~11/26) → 최명숙(11/27~)', '3-4-2':'김금희(~11/26) → 최명숙(11/27~)' };
 const ROLE = ['1검 · 담임','2검 · 인접 담임','3검 · 부담임'];
 const COVER = ['인적･학적사항','출결상황','수상경력','자격증 및 인증취득상황','창의적체험활동상황','교과학습발달상황','독서활동상황','행동특성 및 종합의견'];
 const GROUPS = {2:'유의사항',3:'처리요령',4:'기타사항',5:'인적·학적사항',6:'출결상황',7:'수상경력',8:'자격증 및 국가직무능력표준 이수상황',9:'학교폭력 조치상황 관리',10:'창의적 체험활동상황',11:'교과학습발달상황',12:'독서활동상황',13:'행동특성 및 종합의견',14:'그 외'};
@@ -145,6 +148,7 @@ function home(){
     if(!name){ $('#err').textContent='이름을 입력해 주세요.'; return; }
     const mine = [];
     ASSIGN.forEach(a=>a.t.forEach((t,r)=>{ if(norm(t)===norm(name)) mine.push({g:a.g,c:a.c,r,name:t}); }));
+    Object.entries(ALIAS).forEach(([n,L])=>{ if(norm(n)===norm(name)) L.forEach(x=>mine.push(Object.assign({name:n},x))); });
     if(!mine.length){ $('#err').textContent='점검자 명단에 없는 이름이에요. 이름을 다시 확인해 주세요.'; $('#roles').innerHTML=''; return; }
     $('#err').textContent='';
     $('#roles').innerHTML = '<div class="mini">점검할 반을 고르세요.</div>' + mine.map((m,i)=>{
@@ -268,6 +272,24 @@ function trySend(force){
   document.body.appendChild(f); f.submit(); f.remove();
   cloudSave(v);
 }
+/* 제출이 확인되면 그 선생님의 생기부 체크리스트 칸도 자동으로 체크해요 (담당자 현황표와 맞추기)
+   1검 → 담임 h:학년-반:이름 · h1223.a / 2검 → 2검 선생님 자기 반 담임 키 · h1223.b / 3검 → s:이름 · (3학년 s1126 · 1·2학년 s1223).p학년반 */
+async function linkChecklist(v){
+  try{
+    let key, cid, k;
+    if(v.r===1){ key=`h:${v.g}-${v.c}:${v.name}`; cid='h1223'; k='a'; }
+    else if(v.r===2){ const my=ASSIGN.find(a=>a.g===v.g && a.t[0]===v.name); if(!my) return false; key=`h:${my.g}-${my.c}:${v.name}`; cid='h1223'; k='b'; }
+    else { key=`s:${v.name}`; cid = v.g===3 ? 's1126' : 's1223'; k=`p${v.g}${v.c}`; }
+    const j = await (await fetch(`${SYNC_URL}?action=load&key=${encodeURIComponent(key)}&t=${Date.now()}`)).json();
+    if(!j.ok) return false;
+    const d = j.data || {}, cd = d[cid] = d[cid] || {checks:{}, ct:{}};
+    cd.checks = cd.checks || {}; cd.ct = cd.ct || {};
+    if(cd.checks[k]) return true;
+    cd.checks[k] = true; cd.ct[k] = Date.now();
+    const r = await fetch(SYNC_URL, { method:'POST', headers:{'Content-Type':'text/plain;charset=utf-8'}, body:JSON.stringify({action:'save', key, data:d}) });
+    return !!(await r.json()).ok;
+  }catch(e){ return false; }
+}
 /* 학교 시트에도 저장 — 저장이 확인돼야 '제출 완료' */
 async function cloudSave(v){
   const btn=$('#send'), t=nowStr(); btn.disabled=true;
@@ -279,9 +301,10 @@ async function cloudSave(v){
       const r=await fetch(SYNC_URL, { method:'POST', headers:{'Content-Type':'text/plain;charset=utf-8'}, body:JSON.stringify(body), signal:ctl.signal });
       clearTimeout(tm); const j=await r.json(); ok=!!j.ok; }catch(e){ await new Promise(r=>setTimeout(r,1500)); }
   }
+  let linked=false; if(ok) linked = await linkChecklist(v);
   btn.disabled=false;
   if(ok){ store.set('jc:sent:'+keyOf().slice(3), t);
-    $('#st').innerHTML = `✅ 제출 완료 <b>${t}</b> · 학교 시트 저장 확인됨 · 다시 제출하면 덮어써요.`;
+    $('#st').innerHTML = `✅ 제출 완료 <b>${t}</b> · 학교 시트 저장 확인됨${linked?' · 생기부 체크리스트에도 체크됨':''} · 다시 제출하면 덮어써요.`;
     toast(`${S.g}학년 ${S.c}반 ${ROLE[S.r].split(' · ')[0]} 점검을 제출했어요.`); }
   else { $('#st').innerHTML = '⚠️ <b>제출이 확인되지 않았어요.</b> 인터넷 연결을 확인하고 <b>제출하기</b>를 한 번 더 눌러 주세요. (서명은 그대로 남아 있어요)';
     toast('제출이 확인되지 않았어요. 다시 눌러 주세요.'); }
@@ -344,11 +367,13 @@ let CSVR = {}, CLOUD = {};
 function mergeRes(){ RES = {}; const keys=new Set([...Object.keys(CSVR), ...Object.keys(CLOUD)]);
   keys.forEach(k=>{ const a=CSVR[k], b=CLOUD[k]; RES[k] = !a ? b : !b ? a : ((b.tms||0) > (a.tms||0) ? b : a); if(a&&b) RES[k].both=true; }); }
 async function cloudLoad(){
-  const slots=[]; ASSIGN.forEach(a=>[1,2,3].forEach(r=>slots.push({a,r})));
+  const slots=[]; ASSIGN.forEach(a=>[1,2,3].forEach(r=>slots.push({a,r,n:a.t[r-1]})));
+  Object.entries(ALIAS).forEach(([n,L])=>L.forEach(x=>{ const a=ASSIGN.find(y=>y.g===x.g&&y.c===x.c); if(a) slots.push({a,r:x.r+1,n}); }));
   $('#cst').textContent='☁️ 학교 시트에서 불러오는 중… 0/'+slots.length; let done=0, fail=0; const got={};
-  const one = async ({a,r}) => { try{ const u=`${SYNC_URL}?action=load&key=${encodeURIComponent(jKey(a.g,a.c,r,a.t[r-1]))}&t=${Date.now()}`;
+  const one = async ({a,r,n}) => { try{ const u=`${SYNC_URL}?action=load&key=${encodeURIComponent(jKey(a.g,a.c,r,n))}&t=${Date.now()}`;
       const j=await (await fetch(u)).json(); if(!j.ok) throw 0; const x=j.data&&j.data.jc;
-      if(x) got[`${a.g}-${a.c}-${r}`] = { src:'cloud', ts:new Date(x.ts).toLocaleString('ko-KR'), tms:x.ts, name:x.name, items:String(x.items||'').replace(/^v1:/,''), cover:String(x.cover||'').replace(/^c:/,''), sig:x.sig||'', seal:x.seal||'', memo:x.memo||'' };
+      const gk=`${a.g}-${a.c}-${r}`; if(x && got[gk] && (got[gk].tms||0) >= (x.ts||0)) return;
+      if(x) got[gk] = { src:'cloud', ts:new Date(x.ts).toLocaleString('ko-KR'), tms:x.ts, name:x.name, items:String(x.items||'').replace(/^v1:/,''), cover:String(x.cover||'').replace(/^c:/,''), sig:x.sig||'', seal:x.seal||'', memo:x.memo||'' };
     }catch(e){ fail++; } done++; $('#cst').textContent=`☁️ 학교 시트에서 불러오는 중… ${done}/${slots.length}`; };
   const q=slots.slice(); await Promise.all([...Array(6)].map(async()=>{ while(q.length) await one(q.shift()); }));
   CLOUD=got; $('#cst').textContent = `☁️ 학교 시트 ${Object.keys(got).length}건 불러옴 ${nowStr()}`+(fail?` · ⚠️ ${fail}칸 못 불러옴`:'');
@@ -358,7 +383,7 @@ function renderGrid(){
   mergeRes();
   let h = '<table><tr><th>반</th><th>1검 · 담임</th><th>2검 · 인접 담임</th><th>3검 · 부담임</th></tr>', done=0;
   ASSIGN.forEach(a=>{ h += `<tr><th>${a.g}-${a.c}</th>` + [1,2,3].map(r=>{ const x=RES[`${a.g}-${a.c}-${r}`];
-      if(!x) return `<td class="st-no">⬜ ${esc(a.t[r-1])}<div class="mini">미제출</div></td>`;
+      if(!x) return `<td class="st-no">⬜ ${esc(LAB[`${a.g}-${a.c}-${r}`]||a.t[r-1])}<div class="mini">미제출</div></td>`;
       const n=(x.items.match(/1/g)||[]).length; done++;
       const src = x.both ? '설문·☁️' : x.src==='cloud' ? '☁️ 시트만' : '설문만';
       return `<td><span class="st-ok">✅ ${esc(x.name)}</span><div class="mini">○ ${n}/${ITEMS.length} · ${esc(String(x.ts).slice(5,16))} · ${src}</div></td>`; }).join('') + '</tr>'; });
