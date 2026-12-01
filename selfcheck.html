@@ -422,6 +422,10 @@ async function stampClass(a){
     p1.drawLine({start:{x:400.5,y:H-y-4.5},end:{x:403.5,y:H-y-8},thickness:1.4,color:ink});
     p1.drawLine({start:{x:403.5,y:H-y-8},end:{x:409,y:H-y+0.5},thickness:1.4,color:ink}); } });
   const SX = [250,346,442];   // (인) 글자 x
+  /* 3학년은 실제 점검일(11/23 담임 1차 ~ 11/27 수정·제출)로 표지의 집중 점검 기간을 바꿔요 */
+  if(a.g===3){ const tf = await doc.embedFont(StandardFonts.TimesRoman);
+    p1.drawRectangle({ x:273, y:H-714, width:150, height:15.5, color:rgb(1,1,1) });
+    p1.drawText('2026.11.23.-2026.11.27.', { x:273.84, y:H-710.2, size:13, font:tf, color:rgb(0,0,0) }); }
   /* 2026-12-01: 양식의 (인) 글자를 흐리게 다시 써서, 그 위에 쓴 (인) 서명이 잘 보이게 해요 */
   const faint = await doc.embedPng(b64bytes(faintIn()));
   SX.forEach(x0=>{ p1.drawRectangle({ x:x0-0.6, y:H-674.2, width:17.4, height:11.8, color:rgb(1,1,1) });
