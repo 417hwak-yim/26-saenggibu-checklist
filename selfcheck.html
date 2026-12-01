@@ -404,6 +404,11 @@ function renderGrid(){
   $('#grid').innerHTML = h; $('#pdfAll').disabled = $('#pdfEach').disabled = !done;
 }
 const b64bytes = s => Uint8Array.from(atob(s.split(',').pop()), c=>c.charCodeAt(0));
+let FAINT_IN='';
+function faintIn(){ if(FAINT_IN) return FAINT_IN;
+  const c=document.createElement('canvas'); c.width=162; c.height=100; const x=c.getContext('2d');
+  x.fillStyle='#c4c4c4'; x.font='500 86px "Noto Sans KR","Malgun Gothic","Apple SD Gothic Neo",sans-serif'; x.textBaseline='middle'; x.textAlign='center';
+  x.fillText('(인)', 81, 54); FAINT_IN=c.toDataURL('image/png'); return FAINT_IN; }
 async function stampClass(a){
   const { PDFDocument, rgb, StandardFonts } = PDFLib;
   const doc = await PDFDocument.load(b64bytes(BASE_PDF));
@@ -417,9 +422,18 @@ async function stampClass(a){
     p1.drawLine({start:{x:400.5,y:H-y-4.5},end:{x:403.5,y:H-y-8},thickness:1.4,color:ink});
     p1.drawLine({start:{x:403.5,y:H-y-8},end:{x:409,y:H-y+0.5},thickness:1.4,color:ink}); } });
   const SX = [250,346,442];   // (인) 글자 x
+  /* 2026-12-01: 양식의 (인) 글자를 흐리게 다시 써서, 그 위에 쓴 (인) 서명이 잘 보이게 해요 */
+  const faint = await doc.embedPng(b64bytes(faintIn()));
+  SX.forEach(x0=>{ p1.drawRectangle({ x:x0-0.6, y:H-674.2, width:17.4, height:11.8, color:rgb(1,1,1) });
+    p1.drawImage(faint, { x:x0-0.04, y:H-673.45, width:16.15, height:9.96 }); });
   for(let r=1;r<=3;r++){ const x=RES[`${a.g}-${a.c}-${r}`]; if(!x) continue;
-    if(x.sig){ const im=await doc.embedPng(b64bytes(x.sig)); const h=17, w=Math.min(64, im.width*h/im.height); p1.drawImage(im,{ x:SX[r-1]-4-w, y:H-675, width:w, height:h }); }
-    if(x.seal){ const im=await doc.embedPng(b64bytes(x.seal)); const h=15, w=Math.min(30, im.width*h/im.height); p1.drawImage(im,{ x:SX[r-1]+8-w/2, y:H-674, width:w, height:h }); }
+    /* 2026-12-01: 이름(서명)과 (인) 자리 글씨가 겹치지 않게 — (인) 글씨는 (인) 위에 작게, 이름은 그 왼쪽에 오른쪽 맞춤 (칸 안 너비 안에서 줄여요) */
+    const SEAL_W=24, SEAL_H=13, GAP=5, NAME_H=14, NAME_MAXW=56;
+    const sealL = SX[r-1]+8-SEAL_W/2;            // (인) 글자 가운데
+    if(x.seal){ const im=await doc.embedPng(b64bytes(x.seal)); let h=SEAL_H, w=im.width*h/im.height; if(w>SEAL_W){ w=SEAL_W; h=im.height*w/im.width; }
+      p1.drawImage(im,{ x:SX[r-1]+8-w/2, y:H-675+(SEAL_H-h)/2, width:w, height:h }); }
+    if(x.sig){ const im=await doc.embedPng(b64bytes(x.sig)); let h=NAME_H, w=im.width*h/im.height; if(w>NAME_MAXW){ w=NAME_MAXW; h=im.height*w/im.width; }
+      p1.drawImage(im,{ x:sealL-GAP-w, y:H-674+(NAME_H-h)/2, width:w, height:h }); }
   }
   const CX = [353.5,379.5,405];
   ITEMS.forEach((it,i)=>{ const pg=pages[it.p-1]; for(let r=1;r<=3;r++){ const x=RES[`${a.g}-${a.c}-${r}`];
