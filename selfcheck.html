@@ -80,6 +80,7 @@ td.l{text-align:left}
 .drop{border:2px dashed var(--line);border-radius:12px;padding:18px;text-align:center;background:#fff}
 @media (max-width:560px){.steps3{grid-template-columns:1fr}.top .who{margin-left:0;width:100%}}
 .srcb{border-radius:10px;padding:10px 12px;margin-bottom:10px;font-size:13.5px;line-height:1.55}.srcb.ok{background:#e9f6ee;border:1px solid #9fd3b2}.srcb.warn{background:#fff4e5;border:1px solid #f3c178}
+.pdfopt{display:flex;align-items:center;gap:10px;margin:0 0 8px}.pdfopt .lb{font-weight:800;font-size:13px;min-width:30px}.pdfopt .sg{display:flex;gap:4px;flex-wrap:wrap}.pdfopt .sg button{border:1px solid #d5dbe5;background:#fff;border-radius:99px;padding:5px 12px;font-weight:700;cursor:pointer;font-size:13px}.pdfopt .sg button.on{background:#1f3a66;color:#fff;border-color:#1f3a66}
 </style>
 </head>
 <body>
@@ -334,10 +335,16 @@ function admin(){
       <div id="grid" class="mini">불러오는 중…</div></div>
     <div class="box"><h3>3. 지원청 제출용 PDF</h3>
       <p class="mini" style="margin-top:0">원래 양식에 학년·반, 표지 ∨, 문항별 1·2·3차 ○, 서명이 들어가요. 같은 반·차수는 마지막 제출만 써요.</p>
-      <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn pri" id="pdfAll" disabled>전체 한 파일로 (24개 반)</button><button class="btn" id="pdfEach" disabled>반별 파일 24개</button></div>
+      <div class="pdfopt"><span class="lb">학년</span><div class="sg" id="pgSel"><button data-v="all" class="on">전체</button><button data-v="1">1학년</button><button data-v="2">2학년</button><button data-v="3">3학년</button></div></div>
+      <div class="pdfopt"><span class="lb">내용</span><div class="sg" id="ppSel"><button data-v="full" class="on">표지 + 점검 문항</button><button data-v="cover">표지만</button></div></div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn pri" id="pdfAll" disabled>한 파일로</button><button class="btn" id="pdfEach" disabled>반별 파일</button></div>
       <div id="pdfst" class="mini" style="margin-top:8px"></div></div>`;
   $('#csv').onchange = async e => { const f=e.target.files[0]; if(!f) return; loadCsv(await f.text()); };
   $('#cloud').onclick = cloudLoad; cloudLoad();
+  const pdfLab = () => { const n=pdfClasses().length, g=PDFOPT.g==='all'?'전체':PDFOPT.g+'학년', w=PDFOPT.part==='cover'?'표지만':'표지+문항';
+    $('#pdfAll').textContent=`${g} 한 파일로 (${n}개 반 · ${w})`; $('#pdfEach').textContent=`반별 파일 ${n}개 (${w})`; };
+  ['pgSel','ppSel'].forEach(id=>$('#'+id).querySelectorAll('button').forEach(b=>b.onclick=()=>{ $('#'+id).querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b)); if(id==='pgSel') PDFOPT.g=b.dataset.v; else PDFOPT.part=b.dataset.v; pdfLab(); }));
+  pdfLab();
   $('#pdfAll').onclick = () => makePdf('all');
   $('#pdfEach').onclick = () => makePdf('each');
 }
@@ -420,15 +427,21 @@ async function stampClass(a){
   return doc;
 }
 function download(bytes, name){ const u=URL.createObjectURL(new Blob([bytes],{type:'application/pdf'})); const l=document.createElement('a'); l.href=u; l.download=name; document.body.appendChild(l); l.click(); l.remove(); setTimeout(()=>URL.revokeObjectURL(u),4000); }
+/* PDF 수합 옵션 (2026-12-01): 학년별 · 표지만 */
+const PDFOPT = { g:'all', part:'full' };
+const pdfClasses = () => ASSIGN.filter(a=>PDFOPT.g==='all' || a.g===+PDFOPT.g);
 async function makePdf(mode){
   const st=$('#pdfst'); $('#pdfAll').disabled=$('#pdfEach').disabled=true;
+  const L=pdfClasses(), cov=PDFOPT.part==='cover', gtag=PDFOPT.g==='all'?'전학년':PDFOPT.g+'학년', ptag=cov?'표지':'표지+문항';
+  /* 표지만: 1쪽만 남겨요 */
+  const pick = async d => { if(!cov) return d; const o=await PDFLib.PDFDocument.create(); const [p]=await o.copyPages(d,[0]); o.addPage(p); return o; };
   try{
     if(mode==='all'){
       const out = await PDFLib.PDFDocument.create();
-      for(const a of ASSIGN){ st.textContent=`${a.g}-${a.c} 만드는 중…`; const d=await stampClass(a); const ps=await out.copyPages(d,d.getPageIndices()); ps.forEach(p=>out.addPage(p)); }
-      download(await out.save(), '2026-2학기_학교생활기록부Ⅱ_자체점검표_전체.pdf');
+      for(const a of L){ st.textContent=`${a.g}-${a.c} 만드는 중…`; const d=await stampClass(a); const ps=await out.copyPages(d, cov?[0]:d.getPageIndices()); ps.forEach(p=>out.addPage(p)); }
+      download(await out.save(), `2026-2학기_학교생활기록부Ⅱ_자체점검표_${gtag}_${ptag}.pdf`);
     } else {
-      for(const a of ASSIGN){ st.textContent=`${a.g}-${a.c} 만드는 중…`; const d=await stampClass(a); download(await d.save(), `자체점검표_${a.g}학년${a.c}반.pdf`); await new Promise(r=>setTimeout(r,350)); }
+      for(const a of L){ st.textContent=`${a.g}-${a.c} 만드는 중…`; const d=await pick(await stampClass(a)); download(await d.save(), `자체점검표_${a.g}학년${a.c}반_${ptag}.pdf`); await new Promise(r=>setTimeout(r,350)); }
     }
     st.textContent='완료했어요. 내려받은 파일을 확인해 주세요.';
   }catch(e){ st.textContent='PDF를 만들지 못했어요: '+e.message; }
