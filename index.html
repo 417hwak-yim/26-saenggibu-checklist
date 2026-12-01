@@ -2080,18 +2080,33 @@ function dashOpen(){
   $('#dmodal').onclick = e => { if(e.target.id==='dmodal') dashClose(); };
   dashLoad();
 }
-async function dashLoad(){
+/* 담당자 화면 자동 새로고침 (2026-12-01): 예전에는 처음 열 때와 🔄 버튼을 누를 때만 불러와서,
+   선생님이 체크해도 담당자 화면에는 다시 불러오기 전까지 안 보였어요 → 화면을 보고 있는 동안 30초마다 조용히 다시 불러와요 */
+const DASH_AUTO_MS = 30000;
+function dashIsOpen(){ return !!document.getElementById('dtab') && !!document.getElementById('dst'); }
+function dashModalOpen(){ const m=document.getElementById('dmodal'); return m && !m.classList.contains('hidden'); }
+setInterval(()=>{ if(dashIsOpen() && !document.hidden && !DASH.loading && !DASH.busy && !dashModalOpen() && Date.now()-(DASH.lt||0) > DASH_AUTO_MS-1000) dashLoad(true); }, 5000);
+document.addEventListener('visibilitychange', ()=>{ if(!document.hidden && dashIsOpen() && !DASH.loading && Date.now()-(DASH.lt||0) > 8000) dashLoad(true); });
+setInterval(()=>{ if(dashIsOpen() && DASH.lt && !DASH.loading){ const sec=Math.round((Date.now()-DASH.lt)/1000); const el=$('#dst'); if(el && !/⚠️|저장/.test(el.textContent)) el.textContent=`☁️ ${DASH.at} 불러옴 · ${sec<60?sec+'초':Math.floor(sec/60)+'분'} 전 · 30초마다 자동`; } }, 5000);
+async function dashLoad(silent){
   if(!SYNC_URL){ $('#dtab').innerHTML='<div class="mini" style="padding:20px">SYNC_URL이 비어 있어요.</div>'; return; }
-  $('#dst').textContent='☁️ 불러오는 중…';
+  if(DASH.loading) return; DASH.loading=true;
+  if(!silent) $('#dst').textContent='☁️ 불러오는 중…';
+  const t0=Date.now();
   try{
     const j = await dashCall({action:'all'});
     DASH.rows = {}; (j.rows||[]).forEach(r=>{ DASH.rows[r.key]={ data:r.data||{}, saved:r.saved }; });
     DASH.marks = Object.assign({}, j.marks||{}, ...Object.entries(DASH.pend).map(([k,v])=>({[k]:v})));
-    DASH.at = nowStr(); $('#dst').textContent=`☁️ ${DASH.at} 불러옴`;
-    dashRender(); if(Object.keys(DASH.pend).length) dashFlush();   /* 지난번에 저장 못 한 확인 표시를 마저 보내요 */
+    DASH.at = nowStr(); DASH.lt = Date.now(); DASH.loading=false; $('#dst').textContent=`☁️ ${DASH.at} 불러옴 (${((Date.now()-t0)/1000).toFixed(1)}초) · 30초마다 자동`;
+    if(silent){ /* 자동 새로고침: 보던 자리(스크롤)를 그대로 둬요 */
+      const tb=$('#dtab'), ch=tb&&tb.querySelector('.ddchips'), sx=tb?tb.scrollLeft:0, sy=tb?tb.scrollTop:0, wy=scrollY, cx=ch?ch.scrollLeft:0;
+      dashRender(); const tb2=$('#dtab'); if(tb2){ tb2.scrollLeft=sx; tb2.scrollTop=sy; const ch2=tb2.querySelector('.ddchips'); if(ch2) ch2.scrollLeft=cx; } scrollTo(0,wy);
+    } else dashRender();
+    if(Object.keys(DASH.pend).length) dashFlush();   /* 지난번에 저장 못 한 확인 표시를 마저 보내요 */
   }catch(e){
+    DASH.loading=false;
     if(String(e.message)==='auth'){ try{ sessionStorage.removeItem('sgb:adminpw'); }catch(x){} toast('비밀번호를 다시 넣어 주세요.'); dashOpen(); return; }
-    $('#dst').textContent='⚠️ 불러오지 못했어요'; if(!DASH.rows) $('#dtab').innerHTML=`<div class="mini" style="padding:20px">⚠️ 기록을 불러오지 못했어요. Apps Script를 새 버전으로 배포했는지 확인해 주세요. (${esc(e.message)})</div>`;
+    DASH.loading=false; $('#dst').textContent='⚠️ 불러오지 못했어요 (30초 뒤 다시 시도해요)'; DASH.lt=Date.now(); if(!DASH.rows) $('#dtab').innerHTML=`<div class="mini" style="padding:20px">⚠️ 기록을 불러오지 못했어요. Apps Script를 새 버전으로 배포했는지 확인해 주세요. (${esc(e.message)})</div>`;
   }
 }
 function dashState(r, tk, cid){
