@@ -291,6 +291,7 @@ body.qon .top{padding-right:110px}
 .ddc.on{background:#1f3a66;color:#fff;border-color:#1f3a66}
 .ddhead{background:#fff;border:1px solid var(--line);border-radius:14px;padding:12px 14px;margin-bottom:12px;display:flex;flex-direction:column;gap:6px}
 .ddhead>div:first-child{font-size:15px}
+.ddcl{margin:0 0 0 18px;font-size:13.5px;line-height:1.6}
 .ddlg{display:flex;gap:6px;flex-wrap:wrap}
 .ddlg .t{font-size:12px;padding:2px 8px;border-radius:6px}
 .ddp{background:#fff;border:1px solid var(--line);border-radius:14px;padding:12px 14px;margin-bottom:12px}
@@ -2058,7 +2059,7 @@ function dashOpen(){
     <div class="dhead"><div><h2>📋 담당자 현황표</h2><p class="mini"><b>✔ 확인할 일</b>: 선생님이 체크한 것을 <b>누가 · 어디(반·동아리) · 언제</b> 한 줄씩 보여 줘요. 나이스에서 보고 고칠 게 없으면 <b>✔ 나이스 확인 완료</b>(목록에서 빠져요), 고칠 게 있어 선생님께 메시지를 보냈으면 <b>📩 수정 요청 보냄</b>을 눌러요 — '기다리는 중'으로 따로 보이고, 선생님이 다시 체크하면 알려 줘요.<br><b>담임교사 표 · 교과교사 표</b>: 선생님 × 날짜로 전체 진행을 한눈에 봐요. 확인 표시는 시트에 저장돼 다른 기기에서도 보여요.</p></div>
       <div class="dact"><span id="dst" class="mini"></span><button class="btn sm" id="dre">🔄 다시 불러오기</button><button class="btn sm" id="dcsv">⬇ 표 내려받기(CSV)</button></div></div>
     <div class="dtool">
-      <div class="seg"><button data-tab="todo">✔ 확인할 일</button><button data-tab="h">🏫 담임교사 표</button><button data-tab="s">📘 교과교사 표</button><button data-tab="c">🧩 학급별 현황</button><button data-tab="d">📅 기한별 학년 현황</button></div>
+      <div class="seg"><button data-tab="todo">✔ 확인할 일</button><button data-tab="h">🏫 담임교사 표</button><button data-tab="s">📘 교과교사 표</button><button data-tab="c">🧩 학급별 현황</button><button data-tab="d">📅 날짜별 학년 현황</button></div>
       <select id="dshow"><option value="need">확인할 것만</option><option value="fresh">아직 안 본 것</option><option value="wait">수정 요청 보낸 것</option><option value="ver">확인한 것</option><option value="all">체크된 것 전부</option></select>
       <select id="dcard"></select>
       <select id="donly"><option value="">모든 칸</option><option value="need">확인 필요 (완료 · 미확인)</option><option value="part">진행 중</option><option value="zero">아직 체크 없음</option><option value="ver">확인 완료</option></select>
@@ -2384,33 +2385,43 @@ function dashKeyGrade(k, label){
   return 0;
 }
 function dashDate(){
+  /* 2026-12-02: 날짜별로 묶어요 — 같은 날 마감인 항목(예: 12/3 진로희망분야·행발 누가기록 + 봉사활동 입력 확인)을
+     한 화면에서 반(선생님)마다 합쳐 보여 줘요. 캡처 한 장으로 그날 완료 정도를 안내할 수 있게. */
   const td0 = today(), td = new Date(td0.getFullYear(),td0.getMonth(),td0.getDate());
-  const all = dashDateGroups();
   DASH.dgr = DASH.dgr || 'all';
-  const groups = all.filter(o=> DASH.dgr==='all' || o.grades.has(+DASH.dgr));
-  if(!groups.length){ $('#dtab').innerHTML='<div class="mini" style="padding:20px">항목이 없어요.</div>'; return; }
-  if(!DASH.dcard || !groups.some(o=>o.gk===DASH.dcard)){ const nx = groups.find(o=>dateOf(o.end) >= td); DASH.dcard = (nx||groups[groups.length-1]).gk; }
-  const C = groups.find(o=>o.gk===DASH.dcard), late = td > dateOf(C.end);
+  const cards = dashDateGroups().filter(o=> DASH.dgr==='all' || o.grades.has(+DASH.dgr));
+  if(!cards.length){ $('#dtab').innerHTML='<div class="mini" style="padding:20px">항목이 없어요.</div>'; return; }
+  const D = new Map();
+  cards.forEach(o=>{ if(!D.has(o.end)) D.set(o.end,{ end:o.end, label:(String(o.label).match(/^[\d\/~]+/)||[o.label])[0], dow:o.dow, cards:[], grades:new Set() }); const d=D.get(o.end); d.cards.push(o); o.grades.forEach(g=>d.grades.add(g)); });
+  const days = [...D.values()].sort((a,b)=>a.end.localeCompare(b.end));
+  if(!DASH.dcard || !D.has(DASH.dcard)){ const nx = days.find(o=>dateOf(o.end) >= td); DASH.dcard = (nx||days[days.length-1]).end; }
+  const DY = D.get(DASH.dcard), late = td > dateOf(DY.end);
   const q = DASH.q.replace(/\s+/g,'');
   const stOf = (items, tk, cid, r) => { const n=items.filter(i=>i.on).length, m=items.length; if(!m) return null;
-    const v = vOn(tk,cid,r) || items.every(i=>dashNoV(cid,i.k) || iOn(tk,cid,i.k));
-    return { n, m, st: (n===m && v) ? 'ver' : n===m ? 'need' : n ? 'part' : 'zero' }; };
-  const panels = {1:[],2:[],3:[],0:[]};
-  C.ents.forEach(e=>{ if(DASH.dgr!=='all' && e.g!==+DASH.dgr) return; const s0=stOf(e.items,e.T.key,C.id,e.r); if(!s0) return;
+    const v = vOn(tk,cid,r) || items.every(i=>dashNoV(cid,i.k) || iOn(tk,cid,i.k)); return { n, m, v }; };
+  const panels = {1:new Map(),2:new Map(),3:new Map(),0:new Map()};
+  DY.cards.forEach(C=>C.ents.forEach(e=>{ if(DASH.dgr!=='all' && e.g!==+DASH.dgr) return; const s0=stOf(e.items,e.T.key,C.id,e.r); if(!s0) return;
     const hr = e.kind==='h' ? HOMEROOMS.find(h=>`h:${h.g}-${h.c}:${h.name}`===e.T.key) : null;
     const cls = hr ? [] : [...new Set(e.items.map(i=>(String(i.label).match(/([123]-\d+)반/)||[])[1]).filter(Boolean))];
-    panels[e.g].push(Object.assign({ T:e.T, label: hr?`${hr.g}-${hr.c}`:(cls.length&&cls.length<=2?cls.join(' · '):''), c: hr?hr.c:(cls.length===1?+cls[0].split('-')[1]:0), who: hr?hrNm(hr):e.T.name, rec:DASH.rows[e.T.key], sub:e.items.map(i=>i.label).join(' · ') }, s0)); });
+    const P = panels[e.g], key = e.T.key;
+    if(!P.has(key)) P.set(key,{ T:e.T, label: hr?`${hr.g}-${hr.c}`:'', cls:new Set(), c: hr?hr.c:0, who: hr?hrNm(hr):e.T.name, rec:DASH.rows[e.T.key], n:0, m:0, allv:true, parts:[], cid:C.id });
+    const x = P.get(key); x.n+=s0.n; x.m+=s0.m; if(!(s0.n===s0.m && s0.v)) x.allv=false; cls.forEach(c=>x.cls.add(c));
+    x.parts.push(`${dashShort(C.title)} ${s0.n}/${s0.m}${s0.n===s0.m?(s0.v?' 확인':' 확인 전'):''}`);
+    if(s0.n<s0.m && !x.firstOpen){ x.firstOpen=1; x.cid=C.id; } }));
   const ICON={ver:'✔',need:'✅',part:'🟡',zero:'⬜'}, WORD={ver:'완료 · 확인',need:'완료 · 확인 전',part:'진행 중',zero:'아직'};
-  const gtag = o => { if(/학년/.test(o.label)) return ''; const g=[...o.grades].filter(x=>x).sort(); return g.length===1 ? `<i class="gt g${g[0]}">${g[0]}학년</i>` : g.length ? `<i class="gt">${g.join('·')}학년</i>` : ''; };
-  const chip = o => `<button class="ddc${o.gk===C.gk?' on':''}${td>dateOf(o.end)?' past':''}" data-dc="${esc(o.gk)}"><b>${esc(o.label)}</b>${gtag(o)}${o.kind==='h'?'🏫':'📘'} ${esc(dashShort(o.title))}</button>`;
-  let h = `<div class="ddgr">${[['all','전체'],['1','1학년'],['2','2학년'],['3','3학년']].map(([v,t])=>`<button data-dg="${v}" class="${DASH.dgr===v?'on':''}">${t}</button>`).join('')}<span class="mini">학년을 고르면 그 학년 항목만 날짜순으로 보여요</span></div>
-    <div class="ddchips">${groups.map(chip).join('')}</div>
-    <div class="ddhead"><div><b>${esc(C.label)}${C.dow?` (${esc(C.dow)})`:''}</b> · ${C.kind==='h'?'🏫 담임':'📘 교과·동아리·부담임'} · ${esc(strip(C.title))}</div>
-      <div class="mini">${late?'<b style="color:var(--red)">⏰ 기한이 지났어요</b> — 빨간 테두리는 아직 못 끝낸 칸이에요.':'기한 전이에요.'} 칸을 누르면 자세히 봐요.</div>
+  const gtag = d => { const g=[...d.grades].filter(x=>x).sort(); return g.length===1 ? `<i class="gt g${g[0]}">${g[0]}학년</i>` : g.length ? `<i class="gt">${g.join('·')}학년</i>` : ''; };
+  const chip = d => `<button class="ddc${d.end===DY.end?' on':''}${td>dateOf(d.end)?' past':''}" data-dc="${esc(d.end)}"><b>${esc(d.label)}${d.dow?` (${esc(d.dow)})`:''}</b>${gtag(d)}${d.cards.map(c=>(c.kind==='h'?'🏫':'📘')+' '+esc(dashShort(c.title))).join('<br>')}</button>`;
+  let h = `<div class="ddgr">${[['all','전체'],['1','1학년'],['2','2학년'],['3','3학년']].map(([v,t])=>`<button data-dg="${v}" class="${DASH.dgr===v?'on':''}">${t}</button>`).join('')}<span class="mini">날짜를 고르면 그날 마감인 항목을 모두 합쳐 반·선생님마다 보여요</span></div>
+    <div class="ddchips">${days.map(chip).join('')}</div>
+    <div class="ddhead"><div><b>${esc(DY.label)}${DY.dow?` (${esc(DY.dow)})`:''} 마감</b> · 항목 ${DY.cards.length}개</div>
+      <ul class="ddcl">${DY.cards.map(C=>`<li>${C.kind==='h'?'🏫 담임':'📘 교과·동아리·부담임'} · ${esc(strip(C.title))}</li>`).join('')}</ul>
+      <div class="mini">${late?'<b style="color:var(--red)">⏰ 기한이 지났어요</b> — 빨간 테두리는 아직 못 끝낸 칸이에요.':'기한 전이에요.'} 칸 숫자는 그날 항목을 모두 합친 체크 수예요. 칸을 누르면 자세히 봐요.</div>
       <div class="ddlg"><span class="t ver">✔ 완료·확인</span><span class="t need">✅ 완료·확인 전</span><span class="t part">🟡 진행 중</span><span class="t zero">⬜ 아직</span></div></div>`;
   const sums=[];
   [[1,'1학년'],[2,'2학년'],[3,'3학년'],[0,'학년 구분 없는 항목 (동아리 등)']].forEach(([g,nm])=>{
-    let L = panels[g]; if(!L.length) return;
+    let L = [...panels[g].values()].map(x=>{ const cl=[...x.cls]; if(!x.label && cl.length && cl.length<=2) x.label=cl.join(' · '); if(!x.c && cl.length===1) x.c=+cl[0].split('-')[1];
+      x.st = x.n===x.m ? (x.allv?'ver':'need') : x.n ? 'part' : 'zero'; x.sub=x.parts.join(' · '); return x; });
+    if(!L.length) return;
     if(q) L = L.filter(x=>(x.label+x.who+(x.sub||'')).replace(/\s+/g,'').includes(q));
     L.sort((a,b)=> (a.c&&b.c) ? a.c-b.c : a.who.localeCompare(b.who,'ko'));
     const cnt = k => L.filter(x=>x.st===k).length, done = cnt('ver')+cnt('need');
@@ -2418,7 +2429,7 @@ function dashDate(){
     if(g) sums.push(`<span>${nm} 완료 <b>${done}</b> / ${L.length}</span>`);
     h += `<section class="ddp"><div class="ddph"><h3>${nm}</h3><div class="ddbar"><i style="width:${L.length?Math.round(done/L.length*100):0}%"></i></div>
       <span><b>완료 ${done}</b> / ${L.length} · 확인 ${cnt('ver')}</span>${miss.length?`<button class="btn sm ddcp" data-names="${esc(miss.map(x=>(x.label?x.label+' ':'')+x.who).join(', '))}">📋 미완료 ${miss.length}명 복사</button>`:'<span class="ddall">🎉 모두 완료</span>'}</div>
-      <div class="ddg">${L.map(x=>`<button class="ddt ${x.st}${late&&(x.st==='part'||x.st==='zero')?' late':''}" data-tk="${esc(x.T.key)}" data-cid="${C.id}" title="${esc(x.sub||'')}">
+      <div class="ddg">${L.map(x=>`<button class="ddt ${x.st}${late&&(x.st==='part'||x.st==='zero')?' late':''}" data-tk="${esc(x.T.key)}" data-cid="${x.cid}" title="${esc(x.sub||'')}">
         ${x.label?`<b class="cl">${esc(x.label)}</b>`:''}<span class="wh">${esc(x.who)}</span><span class="sx">${ICON[x.st]} ${WORD[x.st]}</span><small>${x.n}/${x.m}${x.rec?'':' · 미접속'}</small></button>`).join('')}</div></section>`;
   });
   $('#dsum').innerHTML = sums.join('');
